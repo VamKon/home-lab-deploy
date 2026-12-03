@@ -1,0 +1,4 @@
+name: dipper
+namespace: dipper
+path: charts/dipper
+syncWave: "4"
