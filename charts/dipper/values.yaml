@@ -1,13 +1,13 @@
 # ── dipper — Helm values ───────────────────────────────────────────────────
 # Namespace + Secrets come from OpenTofu (home-lab-infrastructure/modules/dipper):
-#   dipper-secrets  DIPPER_MASTER_KEY (encrypted secret store; Alpaca, Anthropic and
-#                   ntfy keys live encrypted in the DB, entered via Settings)
+#   dipper-secrets  DIPPER_MASTER_KEY (encrypted secret store; Alpaca and Anthropic keys
+#                   and the Slack webhook URL live encrypted in the DB, entered via Settings)
 #   ghcr            image pull secret for the private ghcr.io package
 
 image:
   repository: ghcr.io/vamkon/dipper
   # Pin to the tag you pushed — Argo only rolls the pod when this changes.
-  tag: "2026-12-02.1"
+  tag: "2026-12-06.1"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:           # private ghcr.io package — secret created by OpenTofu (ghcr_token)
@@ -22,8 +22,6 @@ env:
   # paper | live. Live also needs "Start live trading" in Settings. Changing this is a git commit on purpose.
   DIPPER_MODE: paper
   DIPPER_AUTH: required
-  DIPPER_NTFY_URL: http://ntfy.ntfy.svc.cluster.local   # charts/ntfy; phones subscribe at https://ntfy.kondas.org
-  DIPPER_NTFY_TOPIC: dipper
   DIPPER_BACKUP_KEEP: "14"
   TZ: America/Chicago       # logs and backup names; market times are always America/New_York in code
 
