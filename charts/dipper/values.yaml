@@ -7,7 +7,7 @@
 image:
   repository: ghcr.io/vamkon/dipper
   # Pin to the tag you pushed — Argo only rolls the pod when this changes.
-  tag: "2026-12-07.2"
+  tag: "2026-12-09.1"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:           # private ghcr.io package — secret created by OpenTofu (ghcr_token)
