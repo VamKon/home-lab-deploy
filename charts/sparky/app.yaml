@@ -1,0 +1,4 @@
+name: sparky
+namespace: sparky
+path: charts/sparky
+syncWave: "4"

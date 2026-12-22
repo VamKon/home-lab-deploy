@@ -1,0 +1,108 @@
+# ── sparky — Helm values ───────────────────────────────────────────────────────
+# Namespace + Secrets come from OpenTofu (home-lab-infrastructure/modules/sparky):
+#   sparky-secrets       EIA_API_KEY, SLACK_WEBHOOK_URL (loaded into every pod via envFrom)
+#   ghcr                 image pull secret for the private ghcr.io package
+#
+# One Streamlit dashboard Deployment plus one CronJob per recorder (the `jobs:` list).
+# Everything shares the DuckDB file on PVC sparky-data.
+
+image:
+  repository: ghcr.io/vamkon/sparky
+  # Pin to the tag you pushed (amd64) — Argo only rolls pods / job templates when this changes.
+  # PLACEHOLDER: update to the first real tag before unpausing.
+  tag: "2026-12-21.1"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets:           # private ghcr.io package — secret created by OpenTofu (ghcr_token)
+  - name: ghcr
+
+host: sparky.kondas.org   # Twingate/LAN only, like the other apps; no auth layer
+
+# true → dashboard at 0 pods AND every CronJob suspended (nothing touches the DB).
+# Starts true for the first deploy: the cutover runbook copies desk.duckdb into the
+# PVC with a helper pod, then flips this to false via git (Argo self-heal undoes
+# kubectl scale / kubectl patch). On unpause, a CronJob whose last scheduled time
+# falls within its startingDeadlineSeconds runs once straight away.
+paused: true
+
+env:
+  # Also baked into the image; repeated here so the pod spec is self-explanatory.
+  HOME: /tmp                       # read-only root FS: Streamlit/herbie caches go to /tmp
+  DESK_DB_PATH: /data/desk.duckdb
+  TZ: America/Chicago              # logs and backup names; job schedules are America/New_York (below)
+
+secretName: sparky-secrets
+
+# DuckDB + 14 daily backups. local-path deletes the data with the PVC, so the PVC is
+# marked keep/no-prune and survives an Argo prune or chart removal.
+# Sizing (2026-12-21): desk.duckdb is ~15 MB. GFS adds ~0.3 MB/run × 4 runs/day
+# ≈ 1.2 MB/day ≈ 0.45 GB/year; other recorders are small. With 14 full backups the
+# footprint is ~15× the DB: ~7 GB once the DB reaches ~0.45 GB (about a year in).
+# local-path can't expand a PVC, so revisit (prune GFS history or trim backups)
+# before then.
+storage:
+  size: 10Gi
+  storageClass: ""          # blank → cluster default (local-path)
+
+dashboard:
+  port: 8501
+  resources:
+    requests: { cpu: "100m", memory: "256Mi" }
+    limits:   { cpu: "1000m", memory: "1Gi" }
+
+ingress:
+  className: traefik
+  clusterIssuer: letsencrypt-prod
+
+# ── CronJobs ───────────────────────────────────────────────────────────────
+# Defaults for every job; a job entry can override resources / activeDeadlineSeconds /
+# startingDeadlineSeconds.
+jobDefaults:
+  timeZone: America/New_York        # schedules are US/Eastern market time (energy_desk/schedule.py)
+  startingDeadlineSeconds: 3600     # a node reboot / short outage still runs the job late
+  activeDeadlineSeconds: 900
+  backoffLimit: 1
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  ttlSecondsAfterFinished: 172800   # 2 days, so failed runs stay around to inspect
+  tmpSizeLimit: 2Gi                 # GRIB temp files (weather_gfs)
+  resources:
+    requests: { cpu: "50m", memory: "256Mi" }
+    limits:   { cpu: "1000m", memory: "1Gi" }
+
+# Generated from energy_desk/schedule.py JOBS (times are US/Eastern "HH:MM";
+# weekdaysOnly → day-of-week 1-5) plus the ops jobs backup and watchdog.
+# TODO: re-run `cd ~/personaldev/energy-desk && uv run python scripts/export_k8s_jobs.py`
+# and confirm this list matches its output (the script didn't exist yet when this
+# was written, so the list was derived by hand from schedule.py).
+# CronJob name = sparky-<name with _ → ->.
+jobs:
+  - name: eia
+    schedule: "0 19 * * 1-5"
+    weekdaysOnly: true
+    command: ["python", "-m", "energy_desk.data.eia", "update"]
+  - name: curve_snapshot
+    # 17:15 ET: after the 14:30 settlement, before the 18:00 evening session.
+    schedule: "15 17 * * 1-5"
+    weekdaysOnly: true
+    command: ["python", "-m", "energy_desk.recorders.curve_snapshot"]
+  - name: kalshi_quotes
+    schedule: "30 9,15 * * *"
+    command: ["python", "-m", "energy_desk.recorders.kalshi_quotes"]
+  - name: weather_gfs
+    # GFS 00/06/12/18Z cycles, ~5.5-6.5h after each cycle starts.
+    schedule: "30 1,7,13,19 * * *"
+    command: ["python", "-m", "energy_desk.recorders.weather_gfs"]
+    activeDeadlineSeconds: 1800
+    resources:
+      requests: { cpu: "200m", memory: "512Mi" }
+      limits:   { cpu: "2000m", memory: "2Gi" }
+  - name: weather_observed
+    schedule: "0 10 * * *"
+    command: ["python", "-m", "energy_desk.data.weather", "observed"]
+  - name: backup
+    schedule: "0 3 * * *"
+    command: ["python", "-m", "energy_desk.ops.backup"]
+  - name: watchdog
+    schedule: "15 * * * *"
+    command: ["python", "-m", "energy_desk.ops.watchdog"]

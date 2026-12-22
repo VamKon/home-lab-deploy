@@ -1,0 +1,8 @@
+apiVersion: v2
+name: sparky
+description: Energy trading learning desk — Streamlit dashboard plus recorder CronJobs, DuckDB on a PVC
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+maintainers:
+  - name: Vamsee

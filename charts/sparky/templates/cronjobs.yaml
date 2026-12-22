@@ -1,0 +1,82 @@
+{{- /*
+One CronJob per entry in .Values.jobs. All share the hardened pod spec, the PVC at
+/data and the secret. `paused: true` suspends every one of them.
+*/ -}}
+{{- $d := .Values.jobDefaults }}
+{{- range $job := .Values.jobs }}
+{{- $name := $job.name | replace "_" "-" }}
+{{- if and $job.weekdaysOnly (ne (last (splitList " " $job.schedule)) "1-5") }}
+{{- fail (printf "job %s: weekdaysOnly is true but schedule %q doesn't end in 1-5" $job.name $job.schedule) }}
+{{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: sparky-{{ $name }}
+  labels:
+    {{- include "sparky.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: job
+    sparky/job: {{ $name }}
+spec:
+  schedule: {{ $job.schedule | quote }}
+  timeZone: {{ $d.timeZone }}
+  suspend: {{ $.Values.paused }}
+  # Forbid only stops a job overlapping itself; DuckDB's single-writer lock is
+  # handled in the app.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $job.startingDeadlineSeconds | default $d.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $d.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $d.failedJobsHistoryLimit }}
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "sparky.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: job
+        sparky/job: {{ $name }}
+    spec:
+      backoffLimit: {{ $d.backoffLimit }}
+      activeDeadlineSeconds: {{ $job.activeDeadlineSeconds | default $d.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ $d.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            {{- include "sparky.selectorLabels" $ | nindent 12 }}
+            app.kubernetes.io/component: job
+            sparky/job: {{ $name }}
+        spec:
+          restartPolicy: Never
+          enableServiceLinks: false
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- include "sparky.podSecurityContext" $ | nindent 12 }}
+          containers:
+            - name: {{ $name }}
+              image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+              imagePullPolicy: {{ $.Values.image.pullPolicy }}
+              command:
+                {{- toYaml $job.command | nindent 16 }}
+              env:
+                {{- include "sparky.env" $ | trim | nindent 16 }}
+              envFrom:
+                - secretRef:
+                    name: {{ $.Values.secretName }}
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                {{- toYaml ($job.resources | default $d.resources) | nindent 16 }}
+              securityContext:
+                {{- include "sparky.containerSecurityContext" $ | nindent 16 }}
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: sparky-data
+            - name: tmp
+              emptyDir:
+                sizeLimit: {{ $d.tmpSizeLimit }}
+{{- end }}

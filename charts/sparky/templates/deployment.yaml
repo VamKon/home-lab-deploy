@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sparky-dashboard
+  labels:
+    {{- include "sparky.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+spec:
+  # Read-only Streamlit view of the DuckDB file; one pod is plenty.
+  # `paused: true` scales to 0 (via git, so Argo self-heal doesn't undo it) for DB copies/restores.
+  replicas: {{ if .Values.paused }}0{{ else }}1{{ end }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sparky.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: dashboard
+  template:
+    metadata:
+      labels:
+        {{- include "sparky.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: dashboard
+    spec:
+      # Keep Service-link env vars (SPARKY_*_PORT=tcp://…) out of the pod.
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "sparky.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: dashboard
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - streamlit
+            - run
+            - dashboard/app.py
+            - --server.port
+            - {{ .Values.dashboard.port | quote }}
+            - --server.address
+            - "0.0.0.0"
+            - --server.headless
+            - "true"
+            - --browser.gatherUsageStats
+            - "false"
+          ports:
+            - name: http
+              containerPort: {{ .Values.dashboard.port }}
+          env:
+            {{- include "sparky.env" . | trim | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secretName }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet: { path: /_stcore/health, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /_stcore/health, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            {{- toYaml .Values.dashboard.resources | nindent 12 }}
+          securityContext:
+            {{- include "sparky.containerSecurityContext" . | nindent 12 }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: sparky-data
+        - name: tmp
+          emptyDir: {}
