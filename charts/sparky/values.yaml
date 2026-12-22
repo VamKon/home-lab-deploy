@@ -30,6 +30,7 @@ env:
   HOME: /tmp                       # read-only root FS: Streamlit/herbie caches go to /tmp
   DESK_DB_PATH: /data/desk.duckdb
   TZ: America/Chicago              # logs and backup names; job schedules are America/New_York (below)
+  SLACK_DAILY_SUMMARY: "1"         # watchdog also posts a daily summary at 08:15 ET
 
 secretName: sparky-secrets
 
