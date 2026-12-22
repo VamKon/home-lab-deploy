@@ -23,7 +23,7 @@ host: sparky.kondas.org   # Twingate/LAN only, like the other apps; no auth laye
 # PVC with a helper pod, then flips this to false via git (Argo self-heal undoes
 # kubectl scale / kubectl patch). On unpause, a CronJob whose last scheduled time
 # falls within its startingDeadlineSeconds runs once straight away.
-paused: true
+paused: false
 
 env:
   # Also baked into the image; repeated here so the pod spec is self-explanatory.
