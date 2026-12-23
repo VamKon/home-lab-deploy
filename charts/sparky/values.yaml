@@ -10,7 +10,7 @@ image:
   repository: ghcr.io/vamkon/sparky
   # Pin to the tag you pushed (amd64) — Argo only rolls pods / job templates when this changes.
   # PLACEHOLDER: update to the first real tag before unpausing.
-  tag: "2026-12-23.2"
+  tag: "2026-12-23.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:           # private ghcr.io package — secret created by OpenTofu (ghcr_token)
