@@ -10,7 +10,7 @@ image:
   repository: ghcr.io/vamkon/sparky
   # Pin to the tag you pushed (amd64) — Argo only rolls pods / job templates when this changes.
   # PLACEHOLDER: update to the first real tag before unpausing.
-  tag: "2026-12-23.4"
+  tag: "2026-12-27.1"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:           # private ghcr.io package — secret created by OpenTofu (ghcr_token)
@@ -114,6 +114,15 @@ jobs:
     resources:
       requests: { cpu: "200m", memory: "512Mi" }
       limits:   { cpu: "2000m", memory: "2Gi" }
+  - name: ercot
+    # 14:00 Central: tomorrow's day-ahead prices are normally out by 13:30. ERCOT keeps
+    # its forecast files for about a week.
+    schedule: "0 15 * * *"
+    command: ["python", "-m", "energy_desk.data.ercot", "update"]
+  - name: weather_models
+    # Hourly forecasts from seven weather models (Open-Meteo), recording only.
+    schedule: "40 12,14 * * *"
+    command: ["python", "-m", "energy_desk.recorders.weather_models"]
   - name: backup
     schedule: "0 3 * * *"
     command: ["python", "-m", "energy_desk.ops.backup"]
